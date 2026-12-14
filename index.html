@@ -89,15 +89,6 @@
     </div>
 
     <div class="field">
-      <label for="stepMode">Stop Step Size</label>
-      <select id="stepMode">
-        <option value="1" selected>Full stops (1 EV)</option>
-        <option value="0.5">1/2 stops (0.5 EV)</option>
-        <option value="0.3333333333333333">1/3 stops (0.3 EV)</option>
-      </select>
-    </div>
-
-    <div class="field">
       <label for="iso">ISO</label>
       <select id="iso">
         <option value="100" selected>100</option>
@@ -131,7 +122,6 @@
   <script>
     const gnEl = document.getElementById("gn");
     const powerRangeEl = document.getElementById("powerRange");
-    const stepModeEl = document.getElementById("stepMode");
     const isoEl = document.getElementById("iso");
     const apertureEl = document.getElementById("aperture");
     const distanceEl = document.getElementById("distance");
@@ -165,28 +155,15 @@
       return STANDARD_FNUMS.find((val) => val >= targetF) || targetF.toFixed(1);
     }
 
-    function formatPowerLabel(stopsFromFull, stepSize) {
-      if (Math.abs(stopsFromFull) < 0.001) return "1/1";
-
-      const baseStop = Math.ceil(stopsFromFull - 0.001);
-      const denom = Math.pow(2, Math.abs(baseStop));
-      const baseLabel = `1/${denom}`;
-
-      const subOffset = stopsFromFull - baseStop;
-      if (Math.abs(subOffset) < 0.001) return baseLabel;
-
-      if (Math.abs(stepSize - 0.5) < 0.01) {
-        return `${baseLabel} -0.5`;
-      }
-
-      const thirds = Math.round(subOffset * 3);
-      return `${baseLabel} ${thirds}/3`;
+    function formatFullStopPower(stopsFromFull) {
+      const roundedStop = Math.min(0, Math.round(stopsFromFull));
+      if (roundedStop === 0) return "1/1";
+      return `1/${Math.pow(2, Math.abs(roundedStop))}`;
     }
 
     function calculateFlash() {
       const gn100 = parseFloat(gnEl.value);
       const minStops = parseFloat(powerRangeEl.value);
-      const stepSize = parseFloat(stepModeEl.value);
       const iso = parseFloat(isoEl.value);
       const n = parseFloat(apertureEl.value);
       const d = parseFloat(distanceEl.value);
@@ -207,11 +184,11 @@
       // Exact stop offset relative to 1/1 full power
       const exactStopDelta = 2 * Math.log2(gnNeeded / gnIso);
 
-      // Snap to step size and clamp within the flash unit's available range
-      const snappedSteps = Math.round(exactStopDelta / stepSize);
-      const clampedStopDelta = Math.max(minStops, Math.min(MAX_STOPS, snappedSteps * stepSize));
+      // Snap to full stops and clamp within the flash unit's available range
+      const snappedSteps = Math.round(exactStopDelta);
+      const clampedStopDelta = Math.max(minStops, Math.min(MAX_STOPS, snappedSteps));
 
-      const powerLabel = formatPowerLabel(clampedStopDelta, stepSize);
+      const powerLabel = formatFullStopPower(clampedStopDelta);
       const maxReachAtFull = (gnIso / n).toFixed(1);
       const minGn = gnIso * Math.pow(2, minStops / 2);
       const minDistance = (minGn / n).toFixed(2);
@@ -249,7 +226,7 @@
       }
     }
 
-    [gnEl, powerRangeEl, stepModeEl, isoEl, apertureEl, distanceEl].forEach((el) => {
+    [gnEl, powerRangeEl, isoEl, apertureEl, distanceEl].forEach((el) => {
       el.addEventListener("input", calculateFlash);
       el.addEventListener("change", calculateFlash);
     });
