@@ -88,6 +88,15 @@
       <input id="distance" type="number" step="0.1" value="5" />
     </div>
 
+    <div class="field">
+      <label for="stepMode">Flash Power Stop Increments</label>
+      <select id="stepMode">
+        <option value="1" selected>Full stops (1 EV)</option>
+        <option value="0.5">1/2 stops (0.5 EV)</option>
+        <option value="0.3333333333333333">1/3 stops (0.3 EV)</option>
+      </select>
+    </div>
+
     <div class="result">
       <div>Required Flash Power</div>
       <div id="outputPower" class="power">1/1</div>
@@ -100,26 +109,37 @@
     const isoEl = document.getElementById("iso");
     const apertureEl = document.getElementById("aperture");
     const distanceEl = document.getElementById("distance");
+    const stepModeEl = document.getElementById("stepMode");
     const outputPowerEl = document.getElementById("outputPower");
     const outputDetailsEl = document.getElementById("outputDetails");
 
-    // Standard full-stop power levels from 1/1 down to 1/128
-    const POWER_STEPS = [
-      { label: "1/1", stopsFromFull: 0 },
-      { label: "1/2", stopsFromFull: -1 },
-      { label: "1/4", stopsFromFull: -2 },
-      { label: "1/8", stopsFromFull: -3 },
-      { label: "1/16", stopsFromFull: -4 },
-      { label: "1/32", stopsFromFull: -5 },
-      { label: "1/64", stopsFromFull: -6 },
-      { label: "1/128", stopsFromFull: -7 }
-    ];
+    const MIN_STOPS = -7; // 1/128 power
+    const MAX_STOPS = 0;  // 1/1 full power
+
+    function formatPowerLabel(stopsFromFull, stepSize) {
+      if (Math.abs(stopsFromFull) < 0.001) return "1/1";
+
+      const baseStop = Math.ceil(stopsFromFull - 0.001); // e.g., -1 for 1/2, -2 for 1/4
+      const denom = Math.pow(2, Math.abs(baseStop));
+      const baseLabel = `1/${denom}`;
+
+      const subOffset = stopsFromFull - baseStop; // 0, -0.333, -0.5, or -0.667
+      if (Math.abs(subOffset) < 0.001) return baseLabel;
+
+      if (Math.abs(stepSize - 0.5) < 0.01) {
+        return `${baseLabel} -0.5`;
+      }
+
+      const thirds = Math.round(subOffset * 3); // -1 or -2
+      return `${baseLabel} ${thirds}/3`;
+    }
 
     function calculateFlash() {
       const gn100 = parseFloat(gnEl.value);
       const iso = parseFloat(isoEl.value);
       const n = parseFloat(apertureEl.value);
       const d = parseFloat(distanceEl.value);
+      const stepSize = parseFloat(stepModeEl.value);
 
       if (!(gn100 > 0 && iso > 0 && n > 0 && d > 0)) {
         outputPowerEl.textContent = "—";
@@ -130,30 +150,26 @@
       // Scale GN for selected ISO: GN_iso = GN_100 * sqrt(ISO / 100)
       const gnIso = gn100 * Math.sqrt(iso / 100);
 
-      // Required GN at full power (1/1) for given f-stop and distance: GN_needed = N * d
-      const gnNeededFull = n * d;
+      // Required GN for given f-stop and distance: GN_needed = N * d
+      const gnNeeded = n * d;
 
-      // Relative stop offset: positive means more light needed than 1/1, negative means power can be cut
-      const stopDelta = 2 * Math.log2(gnNeededFull / gnIso);
+      // Exact stop offset relative to 1/1 full power
+      const exactStopDelta = 2 * Math.log2(gnNeeded / gnIso);
 
-      // Find closest standard full-stop setting
-      let closest = POWER_STEPS[0];
-      let minDiff = Math.abs(stopDelta - closest.stopsFromFull);
-      for (const step of POWER_STEPS) {
-        const diff = Math.abs(stopDelta - step.stopsFromFull);
-        if (diff < minDiff) {
-          minDiff = diff;
-          closest = step;
-        }
-      }
+      // Snap to the chosen stop increment and clamp between 1/128 (-7 EV) and 1/1 (0 EV)
+      const snappedSteps = Math.round(exactStopDelta / stepSize);
+      const snappedStopDelta = Math.max(MIN_STOPS, Math.min(MAX_STOPS, snappedSteps * stepSize));
 
+      const powerLabel = formatPowerLabel(snappedStopDelta, stepSize);
       const maxReachAtFull = (gnIso / n).toFixed(1);
-      const sign = stopDelta >= 0 ? "+" : "";
-      outputPowerEl.textContent = `${closest.label} (${sign}${stopDelta.toFixed(1)} EV vs 1/1)`;
-      outputDetailsEl.textContent = `Effective GN at ISO ${iso}: ${gnIso.toFixed(1)} m · Max reach at 1/1: ${maxReachAtFull} m`;
+      const sign = exactStopDelta >= 0 ? "+" : "";
+      const warning = exactStopDelta > 0.15 ? " · Underexposed at 1/1" : "";
+
+      outputPowerEl.textContent = `${powerLabel} (${sign}${exactStopDelta.toFixed(1)} EV)`;
+      outputDetailsEl.textContent = `Effective GN at ISO ${iso}: ${gnIso.toFixed(1)} m · Max reach at 1/1: ${maxReachAtFull} m${warning}`;
     }
 
-    [gnEl, isoEl, apertureEl, distanceEl].forEach((el) => {
+    [gnEl, isoEl, apertureEl, distanceEl, stepModeEl].forEach((el) => {
       el.addEventListener("input", calculateFlash);
       el.addEventListener("change", calculateFlash);
     });
