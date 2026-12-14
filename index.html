@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f1115" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Flash Calc" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>Manual Flash Calculator</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #181c23;
+      --text: #f3f5f8;
+      --muted: #9aa3b2;
+      --accent: #4ea8de;
+      --border: #2a303c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    .app {
+      max-width: 480px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    h1 { font-size: 1.25rem; margin: 0 0 16px; }
+    .field { margin-bottom: 14px; }
+    label { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 6px; }
+    input, select {
+      width: 100%;
+      padding: 12px;
+      font-size: 1rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+    }
+    .result {
+      margin-top: 18px;
+      padding: 16px;
+      border-radius: 10px;
+      background: #10141a;
+      border: 1px solid var(--border);
+    }
+    .power { font-size: 1.6rem; font-weight: 700; color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <h1>Manual Flash Calculator</h1>
+
+    <div class="field">
+      <label for="gn">Guide Number at ISO 100 (m)</label>
+      <input id="gn" type="number" step="0.1" value="60" />
+    </div>
+
+    <div class="field">
+      <label for="iso">ISO</label>
+      <select id="iso">
+        <option value="100" selected>100</option>
+        <option value="200">200</option>
+        <option value="400">400</option>
+        <option value="800">800</option>
+        <option value="1600">1600</option>
+        <option value="3200">3200</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="aperture">Aperture (f-stop)</label>
+      <input id="aperture" type="number" step="0.1" value="4" />
+    </div>
+
+    <div class="field">
+      <label for="distance">Subject Distance (m)</label>
+      <input id="distance" type="number" step="0.1" value="5" />
+    </div>
+
+    <div class="result">
+      <div>Required Flash Power</div>
+      <div id="outputPower" class="power">1/1</div>
+      <div id="outputDetails" style="color: var(--muted); font-size: 0.85rem; margin-top: 6px;"></div>
+    </div>
+  </main>
+
+  <script>
+    const gnEl = document.getElementById("gn");
+    const isoEl = document.getElementById("iso");
+    const apertureEl = document.getElementById("aperture");
+    const distanceEl = document.getElementById("distance");
+    const outputPowerEl = document.getElementById("outputPower");
+    const outputDetailsEl = document.getElementById("outputDetails");
+
+    // Standard full-stop power levels from 1/1 down to 1/128
+    const POWER_STEPS = [
+      { label: "1/1", stopsFromFull: 0 },
+      { label: "1/2", stopsFromFull: -1 },
+      { label: "1/4", stopsFromFull: -2 },
+      { label: "1/8", stopsFromFull: -3 },
+      { label: "1/16", stopsFromFull: -4 },
+      { label: "1/32", stopsFromFull: -5 },
+      { label: "1/64", stopsFromFull: -6 },
+      { label: "1/128", stopsFromFull: -7 }
+    ];
+
+    function calculateFlash() {
+      const gn100 = parseFloat(gnEl.value);
+      const iso = parseFloat(isoEl.value);
+      const n = parseFloat(apertureEl.value);
+      const d = parseFloat(distanceEl.value);
+
+      if (!(gn100 > 0 && iso > 0 && n > 0 && d > 0)) {
+        outputPowerEl.textContent = "—";
+        outputDetailsEl.textContent = "Enter positive values for GN, ISO, f-stop, and distance.";
+        return;
+      }
+
+      // Scale GN for selected ISO: GN_iso = GN_100 * sqrt(ISO / 100)
+      const gnIso = gn100 * Math.sqrt(iso / 100);
+
+      // Required GN at full power (1/1) for given f-stop and distance: GN_needed = N * d
+      const gnNeededFull = n * d;
+
+      // Relative stop offset: positive means more light needed than 1/1, negative means power can be cut
+      const stopDelta = 2 * Math.log2(gnNeededFull / gnIso);
+
+      // Find closest standard full-stop setting
+      let closest = POWER_STEPS[0];
+      let minDiff = Math.abs(stopDelta - closest.stopsFromFull);
+      for (const step of POWER_STEPS) {
+        const diff = Math.abs(stopDelta - step.stopsFromFull);
+        if (diff < minDiff) {
+          minDiff = diff;
+          closest = step;
+        }
+      }
+
+      const maxReachAtFull = (gnIso / n).toFixed(1);
+      const sign = stopDelta >= 0 ? "+" : "";
+      outputPowerEl.textContent = `${closest.label} (${sign}${stopDelta.toFixed(1)} EV vs 1/1)`;
+      outputDetailsEl.textContent = `Effective GN at ISO ${iso}: ${gnIso.toFixed(1)} m · Max reach at 1/1: ${maxReachAtFull} m`;
+    }
+
+    [gnEl, isoEl, apertureEl, distanceEl].forEach((el) => {
+      el.addEventListener("input", calculateFlash);
+      el.addEventListener("change", calculateFlash);
+    });
+
+    calculateFlash();
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js");
+      });
+    }
+  </script>
+</body>
+</html>
