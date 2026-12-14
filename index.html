@@ -17,6 +17,7 @@
       --text: #f3f5f8;
       --muted: #9aa3b2;
       --accent: #4ea8de;
+      --warn: #f4a261;
       --border: #2a303c;
     }
     * { box-sizing: border-box; }
@@ -55,6 +56,15 @@
       border: 1px solid var(--border);
     }
     .power { font-size: 1.6rem; font-weight: 700; color: var(--accent); }
+    .warning {
+      color: var(--warn);
+      font-size: 0.88rem;
+      margin-top: 10px;
+      line-height: 1.45;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+    }
+    .warning:empty { display: none; }
   </style>
 </head>
 <body>
@@ -67,6 +77,27 @@
     </div>
 
     <div class="field">
+      <label for="powerRange">Flash Power Range (Available Stops)</label>
+      <select id="powerRange">
+        <option value="-4">1/1 to 1/16 (5 stops)</option>
+        <option value="-5">1/1 to 1/32 (6 stops)</option>
+        <option value="-6">1/1 to 1/64 (7 stops)</option>
+        <option value="-7" selected>1/1 to 1/128 (8 stops)</option>
+        <option value="-8">1/1 to 1/256 (9 stops)</option>
+        <option value="-9">1/1 to 1/512 (10 stops)</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="stepMode">Stop Step Size</label>
+      <select id="stepMode">
+        <option value="1" selected>Full stops (1 EV)</option>
+        <option value="0.5">1/2 stops (0.5 EV)</option>
+        <option value="0.3333333333333333">1/3 stops (0.3 EV)</option>
+      </select>
+    </div>
+
+    <div class="field">
       <label for="iso">ISO</label>
       <select id="iso">
         <option value="100" selected>100</option>
@@ -75,6 +106,7 @@
         <option value="800">800</option>
         <option value="1600">1600</option>
         <option value="3200">3200</option>
+        <option value="6400">6400</option>
       </select>
     </div>
 
@@ -88,62 +120,81 @@
       <input id="distance" type="number" step="0.1" value="5" />
     </div>
 
-    <div class="field">
-      <label for="stepMode">Flash Power Stop Increments</label>
-      <select id="stepMode">
-        <option value="1" selected>Full stops (1 EV)</option>
-        <option value="0.5">1/2 stops (0.5 EV)</option>
-        <option value="0.3333333333333333">1/3 stops (0.3 EV)</option>
-      </select>
-    </div>
-
     <div class="result">
       <div>Required Flash Power</div>
       <div id="outputPower" class="power">1/1</div>
       <div id="outputDetails" style="color: var(--muted); font-size: 0.85rem; margin-top: 6px;"></div>
+      <div id="outputWarning" class="warning"></div>
     </div>
   </main>
 
   <script>
     const gnEl = document.getElementById("gn");
+    const powerRangeEl = document.getElementById("powerRange");
+    const stepModeEl = document.getElementById("stepMode");
     const isoEl = document.getElementById("iso");
     const apertureEl = document.getElementById("aperture");
     const distanceEl = document.getElementById("distance");
-    const stepModeEl = document.getElementById("stepMode");
     const outputPowerEl = document.getElementById("outputPower");
     const outputDetailsEl = document.getElementById("outputDetails");
+    const outputWarningEl = document.getElementById("outputWarning");
 
-    const MIN_STOPS = -7; // 1/128 power
-    const MAX_STOPS = 0;  // 1/1 full power
+    const MAX_STOPS = 0; // 1/1 full power
+    const STANDARD_ISOS = [50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 12800, 25600];
+    const STANDARD_FNUMS = [1.0, 1.1, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.5, 2.8, 3.2, 3.5, 4.0, 4.5, 5.0, 5.6, 6.3, 7.1, 8.0, 9.0, 10, 11, 13, 14, 16, 18, 20, 22, 25, 29, 32];
+
+    function nextHigherIso(targetIso) {
+      return STANDARD_ISOS.find((val) => val >= targetIso) || Math.ceil(targetIso);
+    }
+
+    function nextLowerIso(targetIso) {
+      for (let i = STANDARD_ISOS.length - 1; i >= 0; i--) {
+        if (STANDARD_ISOS[i] <= targetIso) return STANDARD_ISOS[i];
+      }
+      return Math.floor(targetIso);
+    }
+
+    function nextWiderFnum(targetF) {
+      for (let i = STANDARD_FNUMS.length - 1; i >= 0; i--) {
+        if (STANDARD_FNUMS[i] <= targetF) return STANDARD_FNUMS[i];
+      }
+      return targetF.toFixed(1);
+    }
+
+    function nextNarrowerFnum(targetF) {
+      return STANDARD_FNUMS.find((val) => val >= targetF) || targetF.toFixed(1);
+    }
 
     function formatPowerLabel(stopsFromFull, stepSize) {
       if (Math.abs(stopsFromFull) < 0.001) return "1/1";
 
-      const baseStop = Math.ceil(stopsFromFull - 0.001); // e.g., -1 for 1/2, -2 for 1/4
+      const baseStop = Math.ceil(stopsFromFull - 0.001);
       const denom = Math.pow(2, Math.abs(baseStop));
       const baseLabel = `1/${denom}`;
 
-      const subOffset = stopsFromFull - baseStop; // 0, -0.333, -0.5, or -0.667
+      const subOffset = stopsFromFull - baseStop;
       if (Math.abs(subOffset) < 0.001) return baseLabel;
 
       if (Math.abs(stepSize - 0.5) < 0.01) {
         return `${baseLabel} -0.5`;
       }
 
-      const thirds = Math.round(subOffset * 3); // -1 or -2
+      const thirds = Math.round(subOffset * 3);
       return `${baseLabel} ${thirds}/3`;
     }
 
     function calculateFlash() {
       const gn100 = parseFloat(gnEl.value);
+      const minStops = parseFloat(powerRangeEl.value);
+      const stepSize = parseFloat(stepModeEl.value);
       const iso = parseFloat(isoEl.value);
       const n = parseFloat(apertureEl.value);
       const d = parseFloat(distanceEl.value);
-      const stepSize = parseFloat(stepModeEl.value);
 
       if (!(gn100 > 0 && iso > 0 && n > 0 && d > 0)) {
         outputPowerEl.textContent = "—";
         outputDetailsEl.textContent = "Enter positive values for GN, ISO, f-stop, and distance.";
+        outputWarningEl.innerHTML = "";
         return;
       }
 
@@ -156,20 +207,49 @@
       // Exact stop offset relative to 1/1 full power
       const exactStopDelta = 2 * Math.log2(gnNeeded / gnIso);
 
-      // Snap to the chosen stop increment and clamp between 1/128 (-7 EV) and 1/1 (0 EV)
+      // Snap to step size and clamp within the flash unit's available range
       const snappedSteps = Math.round(exactStopDelta / stepSize);
-      const snappedStopDelta = Math.max(MIN_STOPS, Math.min(MAX_STOPS, snappedSteps * stepSize));
+      const clampedStopDelta = Math.max(minStops, Math.min(MAX_STOPS, snappedSteps * stepSize));
 
-      const powerLabel = formatPowerLabel(snappedStopDelta, stepSize);
+      const powerLabel = formatPowerLabel(clampedStopDelta, stepSize);
       const maxReachAtFull = (gnIso / n).toFixed(1);
+      const minGn = gnIso * Math.pow(2, minStops / 2);
+      const minDistance = (minGn / n).toFixed(2);
       const sign = exactStopDelta >= 0 ? "+" : "";
-      const warning = exactStopDelta > 0.15 ? " · Underexposed at 1/1" : "";
 
       outputPowerEl.textContent = `${powerLabel} (${sign}${exactStopDelta.toFixed(1)} EV)`;
-      outputDetailsEl.textContent = `Effective GN at ISO ${iso}: ${gnIso.toFixed(1)} m · Max reach at 1/1: ${maxReachAtFull} m${warning}`;
+      outputDetailsEl.textContent = `Effective GN at ISO ${iso}: ${gnIso.toFixed(1)} m · Usable range: ${minDistance} m – ${maxReachAtFull} m`;
+
+      if (exactStopDelta > 0.15) {
+        // Required ISO at current aperture & 1/1 power: ISO_req = 100 * ((N * d) / GN_100)^2
+        const exactReqIso = 100 * Math.pow(gnNeeded / gn100, 2);
+        const recIso = nextHigherIso(exactReqIso);
+
+        // Required aperture at current ISO & 1/1 power: N_req = GN_iso / d
+        const exactReqF = gnIso / d;
+        const recF = nextWiderFnum(exactReqF);
+
+        outputWarningEl.innerHTML =
+          `<strong>Insufficient power at 1/1</strong> (short by ${exactStopDelta.toFixed(1)} EV):<br>` +
+          `• Raise ISO to at least <strong>ISO ${Math.ceil(exactReqIso)}</strong> (nearest standard: <strong>ISO ${recIso}</strong>) at f/${n}, OR<br>` +
+          `• Open aperture to at least <strong>f/${exactReqF.toFixed(1)}</strong> (nearest standard: <strong>f/${recF}</strong>) at ISO ${iso}.`;
+      } else if (exactStopDelta < minStops - 0.15) {
+        const minLabel = `1/${Math.pow(2, Math.abs(minStops))}`;
+        const exactMaxIso = 100 * Math.pow(gnNeeded / (gn100 * Math.pow(2, minStops / 2)), 2);
+        const recIso = nextLowerIso(exactMaxIso);
+        const exactMinF = minGn / d;
+        const recF = nextNarrowerFnum(exactMinF);
+
+        outputWarningEl.innerHTML =
+          `<strong>Exceeds minimum flash power (${minLabel})</strong> by ${Math.abs(exactStopDelta - minStops).toFixed(1)} EV:<br>` +
+          `• Lower ISO to <strong>ISO ${Math.floor(exactMaxIso)}</strong> or less (nearest standard: <strong>ISO ${recIso}</strong>) at f/${n}, OR<br>` +
+          `• Stop down aperture to <strong>f/${exactMinF.toFixed(1)}</strong> or smaller (nearest standard: <strong>f/${recF}</strong>) at ISO ${iso}.`;
+      } else {
+        outputWarningEl.innerHTML = "";
+      }
     }
 
-    [gnEl, isoEl, apertureEl, distanceEl, stepModeEl].forEach((el) => {
+    [gnEl, powerRangeEl, stepModeEl, isoEl, apertureEl, distanceEl].forEach((el) => {
       el.addEventListener("input", calculateFlash);
       el.addEventListener("change", calculateFlash);
     });
