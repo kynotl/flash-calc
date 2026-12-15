@@ -61,6 +61,39 @@
       border: 1px solid var(--border);
     }
     .power { font-size: 1.6rem; font-weight: 700; color: var(--accent); }
+    .stop-table-wrap {
+      margin-top: 14px;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+    }
+    .stop-table-title {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    table.stop-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    table.stop-table th,
+    table.stop-table td {
+      padding: 6px 8px;
+      border-bottom: 1px solid #1e242e;
+      text-align: left;
+    }
+    table.stop-table th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.8rem;
+    }
+    table.stop-table tr.active-row {
+      background: rgba(78, 168, 222, 0.14);
+      font-weight: 600;
+    }
+    table.stop-table tr.active-row td:first-child {
+      color: var(--accent);
+    }
     .warning {
       color: var(--warn);
       font-size: 0.88rem;
@@ -127,6 +160,7 @@
       <div>Required Flash Power</div>
       <div id="outputPower" class="power">1/1</div>
       <div id="outputDetails" style="color: var(--muted); font-size: 0.85rem; margin-top: 6px;"></div>
+      <div id="stopTableWrap" class="stop-table-wrap"></div>
       <div id="outputWarning" class="warning"></div>
     </div>
   </main>
@@ -140,6 +174,7 @@
     const distanceEl = document.getElementById("distance");
     const outputPowerEl = document.getElementById("outputPower");
     const outputDetailsEl = document.getElementById("outputDetails");
+    const stopTableWrapEl = document.getElementById("stopTableWrap");
     const outputWarningEl = document.getElementById("outputWarning");
 
     const MAX_STOPS = 0; // 1/1 full power
@@ -185,6 +220,22 @@
       return `ISO ${baseIso} (${suffix} ≈ ${nearestStd})`;
     }
 
+    function renderStopTable(minStops, gnIso, n, activeStop) {
+      let rowsHtml = "";
+      for (let s = 0; s >= minStops; s--) {
+        const label = formatFullStopPower(s);
+        const stopGn = gnIso * Math.pow(2, s / 2);
+        const dist = (stopGn / n).toFixed(2);
+        const evText = s === 0 ? "0 EV" : `${s} EV`;
+        const isActive = s === activeStop ? ' class="active-row"' : "";
+        rowsHtml += `<tr${isActive}><td>${label}</td><td>${evText}</td><td>${dist} m</td></tr>`;
+      }
+
+      stopTableWrapEl.innerHTML =
+        `<div class="stop-table-title">Distance per Power Stop (at f/${n})</div>` +
+        `<table class="stop-table"><thead><tr><th>Power</th><th>Offset</th><th>Distance</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+    }
+
     function calculateFlash() {
       const gn100 = parseFloat(gnEl.value);
       const minStops = parseFloat(powerRangeEl.value);
@@ -196,6 +247,7 @@
       if (!(gn100 > 0 && baseIso > 0 && n > 0 && d > 0)) {
         outputPowerEl.textContent = "—";
         outputDetailsEl.textContent = "Enter positive values for GN, ISO, f-stop, and distance.";
+        stopTableWrapEl.innerHTML = "";
         outputWarningEl.innerHTML = "";
         return;
       }
@@ -225,6 +277,8 @@
 
       outputPowerEl.textContent = `${powerLabel} (${sign}${exactStopDelta.toFixed(1)} EV)`;
       outputDetailsEl.textContent = `${isoLabel} · Effective GN: ${gnIso.toFixed(1)} m · Usable range: ${minDistance} m – ${maxReachAtFull} m`;
+
+      renderStopTable(minStops, gnIso, n, clampedStopDelta);
 
       if (exactStopDelta > 0.15) {
         const exactReqIso = 100 * Math.pow(gnNeeded / gn100, 2);
