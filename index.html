@@ -53,23 +53,23 @@
       background: var(--bg);
       color: var(--text);
     }
-    .result {
-      margin-top: 18px;
-      padding: 16px;
+    .panel {
+      margin-bottom: 16px;
+      padding: 14px 16px;
       border-radius: 10px;
       background: #10141a;
       border: 1px solid var(--border);
     }
-    .power { font-size: 1.6rem; font-weight: 700; color: var(--accent); }
-    .stop-table-wrap {
-      margin-top: 14px;
-      border-top: 1px solid var(--border);
-      padding-top: 12px;
-    }
     .stop-table-title {
-      font-size: 0.85rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+    .range-summary {
+      font-size: 0.83rem;
       color: var(--muted);
-      margin-bottom: 8px;
+      margin-bottom: 10px;
     }
     table.stop-table {
       width: 100%;
@@ -94,6 +94,14 @@
     table.stop-table tr.active-row td:first-child {
       color: var(--accent);
     }
+    .result {
+      margin-top: 6px;
+      padding: 16px;
+      border-radius: 10px;
+      background: #10141a;
+      border: 1px solid var(--border);
+    }
+    .power { font-size: 1.6rem; font-weight: 700; color: var(--accent); }
     .warning {
       color: var(--warn);
       font-size: 0.88rem;
@@ -151,6 +159,8 @@
       <input id="aperture" type="number" step="0.1" value="4" />
     </div>
 
+    <div id="stopTableWrap" class="panel"></div>
+
     <div class="field">
       <label for="distance">Subject Distance (m)</label>
       <input id="distance" type="number" step="0.1" value="5" />
@@ -160,7 +170,6 @@
       <div>Required Flash Power</div>
       <div id="outputPower" class="power">1/1</div>
       <div id="outputDetails" style="color: var(--muted); font-size: 0.85rem; margin-top: 6px;"></div>
-      <div id="stopTableWrap" class="stop-table-wrap"></div>
       <div id="outputWarning" class="warning"></div>
     </div>
   </main>
@@ -172,9 +181,9 @@
     const isoThirdsEl = document.getElementById("isoThirds");
     const apertureEl = document.getElementById("aperture");
     const distanceEl = document.getElementById("distance");
+    const stopTableWrapEl = document.getElementById("stopTableWrap");
     const outputPowerEl = document.getElementById("outputPower");
     const outputDetailsEl = document.getElementById("outputDetails");
-    const stopTableWrapEl = document.getElementById("stopTableWrap");
     const outputWarningEl = document.getElementById("outputWarning");
 
     const MAX_STOPS = 0; // 1/1 full power
@@ -220,7 +229,7 @@
       return `ISO ${baseIso} (${suffix} ≈ ${nearestStd})`;
     }
 
-    function renderStopTable(minStops, gnIso, n, activeStop) {
+    function renderStopTable(minStops, gnIso, n, activeStop, minDistance, maxReachAtFull, isoLabel) {
       let rowsHtml = "";
       for (let s = 0; s >= minStops; s--) {
         const label = formatFullStopPower(s);
@@ -232,7 +241,8 @@
       }
 
       stopTableWrapEl.innerHTML =
-        `<div class="stop-table-title">Distance per Power Stop (at f/${n})</div>` +
+        `<div class="stop-table-title">Distance of Power Stop (at f/${n})</div>` +
+        `<div class="range-summary">${isoLabel} · Effective GN: ${gnIso.toFixed(1)} m · Usable range: ${minDistance} m – ${maxReachAtFull} m</div>` +
         `<table class="stop-table"><thead><tr><th>Power</th><th>Offset</th><th>Distance</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
     }
 
@@ -244,10 +254,10 @@
       const n = parseFloat(apertureEl.value);
       const d = parseFloat(distanceEl.value);
 
-      if (!(gn100 > 0 && baseIso > 0 && n > 0 && d > 0)) {
+      if (!(gn100 > 0 && baseIso > 0 && n > 0)) {
+        stopTableWrapEl.innerHTML = `<div class="range-summary">Enter positive values for GN, ISO, and f-stop to view stop distances.</div>`;
         outputPowerEl.textContent = "—";
-        outputDetailsEl.textContent = "Enter positive values for GN, ISO, f-stop, and distance.";
-        stopTableWrapEl.innerHTML = "";
+        outputDetailsEl.textContent = "";
         outputWarningEl.innerHTML = "";
         return;
       }
@@ -258,6 +268,17 @@
 
       // Scale GN for selected ISO: GN_iso = GN_100 * sqrt(ISO / 100)
       const gnIso = gn100 * Math.sqrt(effectiveIso / 100);
+      const maxReachAtFull = (gnIso / n).toFixed(1);
+      const minGn = gnIso * Math.pow(2, minStops / 2);
+      const minDistance = (minGn / n).toFixed(2);
+
+      if (!(d > 0)) {
+        renderStopTable(minStops, gnIso, n, null, minDistance, maxReachAtFull, isoLabel);
+        outputPowerEl.textContent = "—";
+        outputDetailsEl.textContent = "Enter a positive subject distance above.";
+        outputWarningEl.innerHTML = "";
+        return;
+      }
 
       // Required GN for given f-stop and distance: GN_needed = N * d
       const gnNeeded = n * d;
@@ -270,15 +291,12 @@
       const clampedStopDelta = Math.max(minStops, Math.min(MAX_STOPS, snappedSteps));
 
       const powerLabel = formatFullStopPower(clampedStopDelta);
-      const maxReachAtFull = (gnIso / n).toFixed(1);
-      const minGn = gnIso * Math.pow(2, minStops / 2);
-      const minDistance = (minGn / n).toFixed(2);
       const sign = exactStopDelta >= 0 ? "+" : "";
 
-      outputPowerEl.textContent = `${powerLabel} (${sign}${exactStopDelta.toFixed(1)} EV)`;
-      outputDetailsEl.textContent = `${isoLabel} · Effective GN: ${gnIso.toFixed(1)} m · Usable range: ${minDistance} m – ${maxReachAtFull} m`;
+      renderStopTable(minStops, gnIso, n, clampedStopDelta, minDistance, maxReachAtFull, isoLabel);
 
-      renderStopTable(minStops, gnIso, n, clampedStopDelta);
+      outputPowerEl.textContent = `${powerLabel} (${sign}${exactStopDelta.toFixed(1)} EV)`;
+      outputDetailsEl.textContent = `At ${d} m · f/${n} · ${isoLabel}`;
 
       if (exactStopDelta > 0.15) {
         const exactReqIso = 100 * Math.pow(gnNeeded / gn100, 2);
