@@ -1,4 +1,4 @@
-const CACHE_NAME = "flash-calc-v8";
+const CACHE_NAME = "flash-calc-v9";
 const ASSETS = [
   "./",
   "./index.html",
